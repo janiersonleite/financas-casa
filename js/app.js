@@ -72,6 +72,7 @@ const App = {
         this.bindVoice();
         this.bindVolumeShortcut();
         this.bindMonthNav();
+        this._watchMonthRollover();
         this._loadSummaryPeriod();
         this.bindSummaryPeriod();
         this.bindFinancaUI();
@@ -2710,8 +2711,8 @@ const App = {
                         <div class="text-xs font-bold text-gray-800 break-words leading-tight">${Utils.esc(r.name)}${installHtml}</div>
                         <div class="text-[10px] font-medium" style="color:${accent.label}">${accent.badge}</div>
                     </div>
-                    <span class="text-sm font-extrabold" style="color:${accent.amtColor}">${amtTxt}</span>
                 </div>
+                <div class="text-sm font-extrabold mb-1.5" style="color:${accent.amtColor}">${amtTxt}</div>
                 <div class="prog-bar" style="height:4px"><div class="prog-fill" style="width:${pct}%;${accent.fill}"></div></div>
                 <div class="flex justify-between items-center mt-1.5">
                     <span class="text-[10px] text-gray-400">${dayTxt}</span>
@@ -2731,7 +2732,7 @@ const App = {
         // Injeta os cards numa div separada para não sobrescrever o botão vazio
         wrap.querySelectorAll('.reminder-cards-wrap').forEach(el => el.remove());
         const cardsDiv = document.createElement('div');
-        cardsDiv.className = 'reminder-cards-wrap grid grid-cols-2 gap-2';
+        cardsDiv.className = 'reminder-cards-wrap grid grid-cols-2 gap-2 items-start';
         cardsDiv.innerHTML = html;
         wrap.appendChild(cardsDiv);
 
@@ -6941,6 +6942,28 @@ const App = {
             // Reset se o usuário demorar mais de 1,5s entre pressões
             timer = setTimeout(() => { count = 0; }, 1500);
         });
+    },
+
+    // Virada de mês com o app aberto: quem estava vendo o "mês atual" passa a ver o novo mês
+    // (antes o app ficava no mês antigo e escondia os lembretes, que só aparecem do mês atual em diante).
+    _watchMonthRollover() {
+        this._realMonth = Utils.monthKeyLocal();
+        const check = async () => {
+            const now = Utils.monthKeyLocal();
+            if (now === this._realMonth) return;
+            const followed = this.currentMonth === this._realMonth;
+            this._realMonth = now;
+            if (!followed) return;
+            this.currentMonth = now;
+            try {
+                this.refreshMonthDisplay();
+                await this.loadReminders();
+                await this.renderCurrentTab();
+            } catch (_) {}
+        };
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+        window.addEventListener('focus', check);
+        setInterval(check, 60000);
     },
 
     // ─── Month navigation ─────────────────────────────────────────────────────
