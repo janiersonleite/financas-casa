@@ -238,9 +238,9 @@
             height: calc(68px + env(safe-area-inset-top)); min-height: 68px;
             padding: env(safe-area-inset-top) 0 0 0; margin: 0;
             background: #06241a; color: #fff;
-            background: linear-gradient(90deg, color-mix(in srgb, var(--wallet-accent) 42%, #06241a) 0%, #06241a 78%);   /* a cor da carteira "banha" a barra */
-            border: 0; border-bottom: 4px solid var(--wallet-accent);
-            box-shadow: 0 4px 14px rgba(0,0,0,.28);
+            background: linear-gradient(90deg, color-mix(in srgb, var(--wallet-accent) 62%, #06241a) 0%, color-mix(in srgb, var(--wallet-accent) 30%, #06241a) 40%, #06241a 100%);   /* a cor da carteira "banha" a barra */
+            border: 0; border-bottom: 5px solid var(--wallet-accent);
+            box-shadow: 0 6px 18px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.06) inset;
             font: inherit; text-align: left; cursor: pointer;
             -webkit-appearance: none; appearance: none;
         }
@@ -251,6 +251,16 @@
             max-width: var(--wb-col, none); margin: 0 auto; padding: 0 12px 0 0;
         }
         @media (min-width: 1024px) { #wallet-bar { --wb-col: 1200px; } }
+        /* rótulo "CARTEIRA ATIVA" como etiqueta preenchida na cor da carteira */
+        #wallet-bar[data-state="ready"] .wb-label { align-self: flex-start; padding: 2px 8px; border-radius: 9999px; background: var(--wallet-accent); color: #06241a; letter-spacing: .08em; }
+        @media (min-width: 1024px) {
+            #wallet-bar { height: calc(78px + env(safe-area-inset-top)); min-height: 78px; }
+            #wallet-bar .wb-avatar { width: 54px; height: 54px; font-size: 28px; }
+            #wallet-bar .wb-name { font-size: 26px; }
+            #wallet-bar .wb-label { font-size: 12px; }
+            #wallet-bar .wb-chevron { font-size: 15px; padding: 10px 16px; }
+            #wallet-bar .wb-chip { font-size: 13px; padding: 6px 12px; }
+        }
         #wallet-bar:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
         #wallet-bar .wb-strip { align-self: stretch; flex: none; width: 10px; background: var(--wallet-accent); }
         #wallet-bar .wb-avatar {
@@ -261,7 +271,7 @@
         #wallet-bar .wb-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
         #wallet-bar .wb-label { font-size: 11px; line-height: 1.1; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--wallet-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         #wallet-bar[data-state="empty"] .wb-label { text-transform: none; letter-spacing: 0; font-weight: 500; order: 2; font-size: 12px; }
-        #wallet-bar .wb-name { font-size: 21px; line-height: 1.15; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #wallet-bar .wb-name { text-shadow: 0 1px 3px rgba(0,0,0,.6); font-size: 21px; line-height: 1.15; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         #wallet-bar .wb-chip {
             flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 9999px;
             font-size: 12px; line-height: 1.2; font-weight: 600; white-space: nowrap; color: #fff; background: rgba(255,255,255,.14);

@@ -65,7 +65,7 @@ test('A3: fluxos legítimos seguem funcionando (dono, membro, admin, estranho)',
   });
   // admin: edita (inclui ajustar o autor) e exclui lançamento de outra pessoa na carteira
   await db.as(B, async c => {
-    assert.equal((await db.try(c, `update transactions set inserted_by_email='x@teste.com' where id=$1 returning id`, [TX_A])).rowCount, 1);
+    assert.equal((await db.try(c, `update transactions set inserted_by_email='u3@teste.com' where id=$1 returning id`, [TX_A])).rowCount, 1);
     const leva = await db.try(c, 'update transactions set financa_id=$1 where id=$2 returning id', [G, TX_A]);   // não leva p/ carteira alheia
     assert.ok(!leva.ok || leva.rowCount === 0);
     assert.equal((await db.try(c, 'delete from transactions where id=$1 returning id', [TX_A])).rowCount, 1);

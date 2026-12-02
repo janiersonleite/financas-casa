@@ -119,7 +119,7 @@ test('3. transactions: não move/insere em carteira alheia; user_id imutável; f
   assert.equal(r.trocaUser.ok, false, 'trocou user_id');
   assert.ok(r.editaPropria.ok && r.editaPropria.rowCount === 1 && r.paraPessoal.rowCount === 1 && r.volta.rowCount === 1 && r.insereMinha.ok);
   // admin edita lançamento de outro membro (ex.: ajustar autor); membro comum não edita o de outro
-  const adm = await db.as(B, c => db.try(c, `update transactions set inserted_by_email='x@y.com' where id=$1 returning id`, [TX_A]));
+  const adm = await db.as(B, c => db.try(c, `update transactions set inserted_by_email='u3@teste.com' where id=$1 returning id`, [TX_A]));
   const comum = await db.as(C, c => db.try(c, `update transactions set description='hack' where id=$1 returning id`, [TX_A]));
   assert.equal(adm.rowCount, 1); assert.equal(comum.rowCount, 0);
   // admin não consegue levar o lançamento de outro para carteira em que não é admin
