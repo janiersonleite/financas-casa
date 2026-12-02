@@ -15,9 +15,9 @@ const FIXES = sqlFiles().filter(f => f >= FIX_PREFIX && /^202610270000/.test(f))
 const sql = f => fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
 const assinatura = async db => {
   const pol = (await db.admin.query(`select tablename||'.'||policyname||':'||cmd||':'||coalesce(qual,'')||':'||coalesce(with_check,'') s from pg_policies where schemaname='public' and tablename not in ('favorite_entries','financa_pix') order by 1`)).rows.map(r => r.s);
-  const fn = (await db.admin.query(`select p.oid::regprocedure::text||':'||coalesce(array_to_string(p.proconfig,','),'') s from pg_proc p where pronamespace='public'::regnamespace and p.proname not in ('can_write_financa','favorite_entries_limit','favorite_entries_lock_keys') order by 1`)).rows.map(r => r.s);
-  const gr = (await db.admin.query(`select p.oid::regprocedure::text||':'||has_function_privilege('anon',p.oid,'execute')||has_function_privilege('authenticated',p.oid,'execute')||has_function_privilege('service_role',p.oid,'execute') s from pg_proc p where pronamespace='public'::regnamespace and p.proname not in ('can_write_financa','favorite_entries_limit','favorite_entries_lock_keys') order by 1`)).rows.map(r => r.s);
-  const tg = (await db.admin.query(`select event_object_table||'.'||trigger_name s from information_schema.triggers where trigger_schema='public' and event_object_table <> 'favorite_entries' order by 1`)).rows.map(r => r.s);
+  const fn = (await db.admin.query(`select p.oid::regprocedure::text||':'||coalesce(array_to_string(p.proconfig,','),'') s from pg_proc p where pronamespace='public'::regnamespace and p.proname not in ('can_write_financa','favorite_entries_limit','favorite_entries_lock_keys','transactions_guard_author') order by 1`)).rows.map(r => r.s);
+  const gr = (await db.admin.query(`select p.oid::regprocedure::text||':'||has_function_privilege('anon',p.oid,'execute')||has_function_privilege('authenticated',p.oid,'execute')||has_function_privilege('service_role',p.oid,'execute') s from pg_proc p where pronamespace='public'::regnamespace and p.proname not in ('can_write_financa','favorite_entries_limit','favorite_entries_lock_keys','transactions_guard_author') order by 1`)).rows.map(r => r.s);
+  const tg = (await db.admin.query(`select event_object_table||'.'||trigger_name s from information_schema.triggers where trigger_schema='public' and event_object_table <> 'favorite_entries' and trigger_name <> 'transactions_guard_author_trigger' order by 1`)).rows.map(r => r.s);
   return JSON.stringify({ pol, fn, gr, tg });
 };
 
