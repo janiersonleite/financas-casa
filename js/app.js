@@ -1704,12 +1704,15 @@ const App = {
         if (!this.editingId || !Storage.isCloud) return;
         const fid = data.financa_id || this.activeFinanca?.id;
         const f = this.financas.find(x => x.id === fid);
-        if (!fid || !f || f.type === 'individual') return;
+        if (!fid || !f) return;
         const myId = Auth.user?.id, myEmail = Auth.user?.email;
         const editingId = this.editingId;
         let members = [];
         try { members = await Storage.getMembers(fid); } catch (_) { return; }
         if (this.editingId !== editingId) return; // modal mudou durante o carregamento
+        // Carteira criada como "individual" que depois recebeu membros também conta como compartilhada:
+        // vale o nº de membros reais, não o campo `type`.
+        if (f.type === 'individual' && members.length < 2) return;
         const isAdmin = f.owner_id === myId || members.some(m => m.user_id === myId && m.role === 'admin');
         if (!isAdmin) return;
         const emails = [];
