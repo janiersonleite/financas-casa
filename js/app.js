@@ -2604,6 +2604,7 @@ const App = {
         const active = this.reminders.filter(r =>
             r.active !== false &&
             !this._isReminderExpired(r) &&
+            !this._reminderOutOfMonth(r, _viewMonth) &&
             (!r.notify_date || r.notify_date.slice(0, 7) === _viewMonth)
         );
         if (!active.length) {
@@ -3147,9 +3148,24 @@ const App = {
         if (months <= 0) return false; // sempre
         const start = this._reminderStartDate(r);
         if (!start) return false; // sem data → não expira
-        const end = new Date(start);
-        end.setMonth(end.getMonth() + months);
-        return at > end;
+        // Dura N meses CHEIOS a partir do mês de início (ex.: mai/2026 + 8 → último mês = dez/2026).
+        return at.getFullYear() * 12 + at.getMonth() > start.getFullYear() * 12 + start.getMonth() + months - 1;
+    },
+
+    // Lembrete fora da janela no MÊS VISUALIZADO (ym = 'YYYY-MM'): depois do último mês da duração,
+    // ou antes do mês de início definido. (_isReminderExpired olha só para HOJE; navegando para meses
+    // futuros o lembrete continuava aparecendo.)
+    _reminderOutOfMonth(r, ym) {
+        if (!r || !/^\d{4}-\d{2}$/.test(ym || '')) return false;
+        const [vy, vm] = ym.split('-').map(Number);
+        const v = vy * 12 + (vm - 1);
+        const start = this._reminderStartDate(r);
+        if (!start) return false;
+        const s0 = start.getFullYear() * 12 + start.getMonth();
+        const months = Number(r.duration_months) || 0;
+        if (months > 0 && v > s0 + months - 1) return true;                       // acabou
+        if (r.start_month && /^\d{4}-\d{2}$/.test(r.start_month) && v < s0) return true;   // ainda não começou
+        return false;
     },
 
     // Retorna texto curto para mostrar a duração configurada
@@ -3158,8 +3174,7 @@ const App = {
         if (months <= 0) return ''; // sempre: não exibe nada
         const start = this._reminderStartDate(r);
         if (!start) return `${months} ${months === 1 ? 'mês' : 'meses'}`;
-        const end = new Date(start);
-        end.setMonth(end.getMonth() + months);
+        const end = new Date(start.getFullYear(), start.getMonth() + months - 1, 1);   // último mês
         const endStr = end.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
         return `até ${endStr}`;
     },
@@ -3257,6 +3272,8 @@ const App = {
                 this._updateReminderDurationInfo();
             });
             durCustom.addEventListener('input', () => this._updateReminderDurationInfo());
+            startInput?.addEventListener('change', () => this._updateReminderDurationInfo());
+            startInput?.addEventListener('input', () => this._updateReminderDurationInfo());
             durSel._bound = true;
         }
 
@@ -3292,10 +3309,11 @@ const App = {
             info.className = 'text-[10px] text-gray-400 mt-1';
             return;
         }
-        // Calcula data final a partir do created_at (se editando) ou hoje
-        const start = reminder?.created_at ? new Date(reminder.created_at) : new Date();
-        const end = new Date(start);
-        end.setMonth(end.getMonth() + months);
+        // Último mês = mês de início escolhido no formulário (senão criação/hoje) + (N − 1)
+        const sm = document.getElementById('reminder-start-month')?.value || '';
+        const start = /^\d{4}-\d{2}$/.test(sm) ? new Date(Number(sm.slice(0, 4)), Number(sm.slice(5, 7)) - 1, 1)
+                    : (reminder?.created_at ? new Date(reminder.created_at) : new Date());
+        const end = new Date(start.getFullYear(), start.getMonth() + months - 1, 1);
         const endStr = end.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
         info.textContent = `Aparecerá por ${months} ${months === 1 ? 'mês' : 'meses'} (até ${endStr}).`;
         info.className = 'text-[10px] text-emerald-600 mt-1 font-medium';
