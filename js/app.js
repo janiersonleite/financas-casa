@@ -2613,9 +2613,41 @@ const App = {
         setTimeout(() => banner?.remove(), offset === 0 ? 10_000 : 6_000);
     },
 
+    // Cartão "N contas para lançar": lança todas as marcadas de uma vez (data = hoje, vinculadas ao lembrete).
+    _renderDueToday(list, refDay) {
+        const card = document.getElementById('due-today-card'); if (!card) return;
+        const html = DueToday.html(list, refDay);
+        if (!html) { card.classList.add('hidden'); return; }
+        card.innerHTML = html; card.classList.remove('hidden');
+        const go = document.getElementById('due-today-go');
+        const sync = () => {
+            const ids = [...card.querySelectorAll('.due-chk:checked')].map(c => c.dataset.id);
+            go.disabled = !ids.length;
+            go.textContent = ids.length ? `Lançar ${ids.length} selecionada${ids.length > 1 ? 's' : ''} (${DueToday._brl(DueToday.sum(list, ids))})` : 'Nenhuma selecionada';
+            return ids;
+        };
+        card.querySelectorAll('.due-chk').forEach(c => c.addEventListener('change', sync));
+        sync();
+        go.addEventListener('click', async () => {
+            const ids = sync(); if (!ids.length) return;
+            go.disabled = true; go.textContent = 'Lançando…';
+            let ok = 0;
+            try {
+                for (const r of list.filter(x => ids.includes(x.id))) {
+                    await Storage.addTransaction({ value: Number(r.amount), type: r.type || 'saida', category: r.category || 'Outros',
+                        description: (r.name || 'Lembrete').slice(0, 290), date: Utils.todayLocal(), reminder_id: r.id });
+                    this._markReminderPaid(r.id); ok++;
+                }
+            } catch (e) { this.showToast('❌ Erro ao lançar: ' + e.message, true); }
+            await this.renderCurrentTab(); this.renderRemindersHome();
+            if (ok) this.showToast(`✅ ${ok} conta${ok > 1 ? 's lançadas' : ' lançada'}!`);
+        });
+    },
+
     renderRemindersHome() {
         const wrap = document.getElementById('reminders-home-section');
         if (!wrap) return;
+        document.getElementById('due-today-card')?.classList.add('hidden');   // reexibido abaixo se houver 2+ contas para lançar
 
         // Bind do botão vazio (só uma vez)
         const emptyBtn = document.getElementById('reminders-empty-btn');
@@ -2664,6 +2696,7 @@ const App = {
 
         // ── Separa pagos / não pagos e ordena por dia ──────────────────────────
         const unpaid = active.filter(r => !this.isReminderPaid(r.id)).sort((a, b) => a.day - b.day);
+        if (isCurrentMonth) this._renderDueToday(DueToday.pick(unpaid, refDay), refDay);
         const paid   = active.filter(r =>  this.isReminderPaid(r.id)).sort((a, b) => a.day - b.day);
 
         // ── Accent por urgência (só aplica a não pagos) ────────────────────────
