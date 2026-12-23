@@ -6821,13 +6821,25 @@ const App = {
     },
 
     async confirmImport() {
-        const txns = this._importParsed;
-        if (!txns?.length) { this.showToast('Nenhum lançamento válido encontrado', true); return; }
+        const parsedAll = this._importParsed;
+        if (!parsedAll?.length) { this.showToast('Nenhum lançamento válido encontrado', true); return; }
 
         const f    = this.activeFinanca;
         const nome = f ? `${f.emoji || '💰'} ${f.name}` : 'Pessoal';
         const tipo = f?.type === 'compartilhada' ? ' (Compartilhada)' : ' (Individual)';
-        if (!confirm(`Confirmar importação?\n\n📥 ${txns.length} lançamento${txns.length !== 1 ? 's' : ''} serão adicionados em:\n${nome}${tipo}\n\nEssa ação não pode ser desfeita em massa.`)) return;
+
+        // Ignora o que já existe na carteira de destino (evita duplicar ao restaurar um backup)
+        let split = { fresh: parsedAll, dup: [] };
+        try {
+            const prev = Storage.activeFinancaId;
+            if (this._importFinancaId !== null && this._importFinancaId !== undefined) Storage.activeFinancaId = this._importFinancaId;
+            let existing = [];
+            try { existing = await Storage.getTransactions({}); } finally { Storage.activeFinancaId = prev; }
+            split = Restore.split(parsedAll, existing);
+        } catch (_) { /* sem como comparar: importa tudo, como antes */ }
+        if (!split.fresh.length) { this.showToast(`♻️ Os ${parsedAll.length} lançamentos já existem nessa carteira. Nada a importar.`); return; }
+        const txns = split.fresh;
+        if (!confirm(Restore.message(parsedAll.length, split, nome + tipo))) return;
 
         const btn = document.getElementById('import-confirm');
         btn.disabled = true; btn.textContent = 'Preparando...';
