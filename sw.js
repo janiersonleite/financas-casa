@@ -32,6 +32,9 @@ self.addEventListener('fetch', event => {
     // Só intercepta GET
     if (event.request.method !== 'GET') return;
 
+    // version.json (aviso de nova versão): sempre da rede, nunca do cache
+    if (url.pathname.endsWith('/version.json')) return;
+
     // Deixa chamadas Supabase passarem direto (o JS trata os erros de rede)
     if (url.hostname.includes('supabase.co')) return;
 
