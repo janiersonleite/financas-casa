@@ -4327,7 +4327,7 @@ const App = {
                     <div class="flex-1 min-w-0">
                         <div class="font-medium text-gray-800 truncate">${catDisplay}</div>
                         <div class="text-xs text-gray-400 truncate">${descDisplay}</div>
-                        <div class="flex flex-wrap items-center gap-1 mt-0.5">${typeBadge}${reminderBadge}${installBadge}</div>
+                        <div class="flex flex-wrap items-center gap-1 mt-0.5">${typeBadge}${reminderBadge}${installBadge}${Utils.isPendingSync(t) ? '<span class="inline-flex items-center text-xs rounded-full px-2 py-0.5 font-medium" style="background:#fef3c7;color:#92400e" title="Será enviado quando a conexão voltar">⏳ pendente de envio</span>' : ''}</div>
                         ${this.getInserterBadge(t)}
                     </div>
                     <div class="flex flex-col items-end gap-0.5">

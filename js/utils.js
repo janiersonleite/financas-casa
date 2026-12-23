@@ -1,5 +1,8 @@
 // Utilitários compartilhados (carregado antes de storage.js/cofrinhos.js/app.js).
 const Utils = {
+    // Lançamento criado offline que ainda não foi enviado ao servidor (id temporário ou marcado _offline).
+    isPendingSync(t) { return !!t && (t._offline === true || String(t.id || '').startsWith('temp_')); },
+
     // Escape de HTML para texto/atributos (aspas duplas E simples). Aceita qualquer valor:
     // null/undefined → '', números/objetos → String(). Escape só na RENDERIZAÇÃO (nunca ao salvar).
     esc(v) {
