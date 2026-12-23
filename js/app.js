@@ -4462,6 +4462,20 @@ const App = {
         card.classList.remove('hidden');
     },
 
+    // Cartão "Faturas futuras": parcelas dos próximos meses (só no mês atual, e só se houver parcelas).
+    async _renderFutureBills(isPeriod) {
+        const card = document.getElementById('future-bills-card'); if (!card) return;
+        if (isPeriod || this.currentMonth !== Utils.monthKeyLocal()) { card.classList.add('hidden'); return; }
+        const token = this._fbToken = (this._fbToken || 0) + 1;
+        const now = new Date(), end = new Date(now.getFullYear(), now.getMonth() + FutureBills.MONTHS, 0);
+        let list = [];
+        try { list = await Storage.getTransactions({ from: Utils.todayLocal(), to: this._localYmd(end) }); } catch { return; }
+        if (token !== this._fbToken) return;
+        const r = FutureBills.compute(list, now, t => Storage.getBehavior(t.type) === 'subtrai');
+        card.innerHTML = FutureBills.html(r);
+        card.classList.toggle('hidden', !r.any);
+    },
+
     async renderSummary() {
         Cofrinhos.renderSummary(); // saldos dos cofrinhos (carrega em paralelo; não bloqueia o resto)
         const rng = this._summaryRange();
@@ -4500,6 +4514,7 @@ const App = {
         document.getElementById('sum-income').textContent  = this.formatCurrency(summary.income);
         document.getElementById('sum-expense').textContent = this.formatCurrency(summary.expense);
         document.getElementById('sum-balance').textContent = this.formatCurrency(summary.balance);
+        this._renderFutureBills(!!per);
         this._renderStatement(txns, !!per);
         this._renderCashflow(summary, !!per);
 
