@@ -4462,6 +4462,21 @@ const App = {
         card.classList.remove('hidden');
     },
 
+    // Paleta Okabe-Ito (segura para daltonismo) + textura por fatia, para não depender só da cor.
+    CHART_PALETTE: ['#0072B2', '#E69F00', '#009E73', '#D55E00', '#56B4E9', '#CC79A7', '#b8a900', '#6b7280'],
+    _chartPattern(color, i) {
+        const kind = i % 4;                                  // 0 = liso; 1 = listras; 2 = pontos; 3 = grade
+        if (kind === 0 || typeof document === 'undefined') return color;
+        const c = document.createElement('canvas'); c.width = c.height = 10;
+        const g = c.getContext && c.getContext('2d'); if (!g) return color;
+        g.fillStyle = color; g.fillRect(0, 0, 10, 10);
+        g.strokeStyle = g.fillStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2;
+        if (kind === 1) { g.beginPath(); g.moveTo(0, 10); g.lineTo(10, 0); g.stroke(); }
+        else if (kind === 2) { g.beginPath(); g.arc(5, 5, 1.6, 0, 7); g.fill(); }
+        else { g.strokeRect(0, 0, 10, 10); }
+        return g.createPattern(c, 'repeat') || color;
+    },
+
     async renderSummary() {
         Cofrinhos.renderSummary(); // saldos dos cofrinhos (carrega em paralelo; não bloqueia o resto)
         const rng = this._summaryRange();
@@ -4522,11 +4537,13 @@ const App = {
 
         // ── Donut chart ────────────────────────────────────────────────────────
         const labels = [], data = [], colors = [];
-        const palette = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#14b8a6'];
+        const palette = this.CHART_PALETTE;   // Okabe-Ito: distinguível por quem tem daltonismo
         let ci = 0;
         for (const [cat, totals] of Object.entries(catTotals)) {
             if (totals.expense > 0) { labels.push(cat); data.push(totals.expense); colors.push(palette[ci++ % palette.length]); }
         }
+        const total = data.reduce((a, b) => a + b, 0) || 1;
+        const legendLabels = labels.map((l, i) => `${l} · ${Math.round((data[i] / total) * 100)}%`);
 
         if (this.chart) this.chart.destroy();
         const wrap = document.getElementById('expense-chart-wrap');
@@ -4534,11 +4551,11 @@ const App = {
             wrap.innerHTML = '<canvas id="expense-chart"></canvas>';
             this.chart = new Chart(document.getElementById('expense-chart'), {
                 type: 'doughnut',
-                data: { labels, datasets: [{ data, backgroundColor: colors, borderWidth: 2, borderColor: '#fff' }] },
+                data: { labels: legendLabels, datasets: [{ data, backgroundColor: colors.map((c, i) => this._chartPattern(c, i)), borderWidth: 2, borderColor: '#fff' }] },
                 options: {
                     responsive: true,
                     plugins: {
-                        legend: { position: 'bottom', labels: { padding: 12, font: { size: 12 } } },
+                        legend: { position: 'bottom', labels: { padding: 12, font: { size: 14, weight: '600' }, usePointStyle: true, pointStyle: 'rectRounded' } },
                         tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${this.formatCurrency(ctx.parsed)}` } }
                     }
                 }
