@@ -4866,6 +4866,7 @@ const App = {
                 ${tile('Total resgatado', portfolio.totalResgates, 'text-amber-600')}
             </div>
             ${metaBlock}
+            ${Simulator.html(goal)}
             ${pixCard}
             ${evD.length > 1 ? `
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
@@ -4902,6 +4903,10 @@ const App = {
 
         // ── Binds ────────────────────────────────────────────────────────────────
         this._bindInvestPix();
+        Simulator.bind();
+        document.getElementById('sim-make-cofrinho')?.addEventListener('click', () => {
+            const r = Simulator.update(); if (r) Cofrinhos.openFormWithTarget(r.target, r.need);
+        });
         document.getElementById('inv-new-aporte')?.addEventListener('click', () => this._newAporte());
         document.getElementById('invest-goal-edit')?.addEventListener('click', () => {
             document.getElementById('invest-goal-editor')?.classList.toggle('hidden');
