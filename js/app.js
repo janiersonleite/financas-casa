@@ -1727,6 +1727,7 @@ const App = {
     },
 
     closeModal() {
+        this._budgetSeen = null; document.getElementById('modal-budget-alert')?.classList.add('hidden');
         Metrics.cancel();               // fechou sem salvar (ao salvar, Metrics.end() já rodou)
         document.getElementById('modal-overlay').classList.add('hidden');
         this.editingId         = null;
@@ -1920,9 +1921,34 @@ const App = {
         }
     },
 
+    // true = pode salvar. Despesa de categoria com meta e >= 80% do limite: mostra o aviso e pede um segundo toque.
+    async _budgetConfirmOk(value) {
+        const box = document.getElementById('modal-budget-alert');
+        const type = document.getElementById('modal-type').value, category = document.getElementById('modal-category').value || 'Outros';
+        const date = document.getElementById('modal-date').value;
+        const sig = `${type}|${category}|${value}|${date}`;
+        if (this._budgetSeen === sig) return true;               // já viu o aviso para estes dados
+        const isExp = t => Storage.getBehavior(t.type) === 'subtrai' && !Storage.getInvestRole(t.type);
+        if (!(Storage.getBehavior(type) === 'subtrai' && !Storage.getInvestRole(type)) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { box?.classList.add('hidden'); return true; }
+        let r = null;
+        try {
+            const monthTxns = await Storage.getTransactions({ month: date.slice(0, 7) });
+            r = Budget.check({ goals: Storage.getGoals(), category, value, date, monthTxns, isExpense: isExp, ignoreId: this.editingId });
+        } catch { return true; }
+        if (!r) { box?.classList.add('hidden'); return true; }
+        const danger = r.level === 'danger';
+        box.className = `rounded-xl border px-3 py-2 text-xs ${danger ? 'bg-red-50 border-red-200 text-red-700' : 'bg-amber-50 border-amber-200 text-amber-800'}`;
+        document.getElementById('modal-budget-text').innerHTML = (danger ? '⚠ ' : '⚠ ') + Budget.message(r);
+        this._budgetSeen = sig;
+        return false;
+    },
+
     async saveModal() {
         const value = this._parseMaskedCurrency(document.getElementById('modal-value').value);
         if (!value || value <= 0) { this.shake(document.getElementById('modal-value')); return; }
+
+        // Alerta de orçamento: avisa uma vez; o segundo toque em Salvar (sem mudar valor/categoria/data) lança mesmo assim.
+        if (!(await this._budgetConfirmOk(value))) return;
 
         const installQty = !this.editingId ? (this._installmentQty || 1) : 1;
         const baseDesc   = (document.getElementById('modal-description').value || 'Sem descrição').slice(0, 290);
@@ -2587,9 +2613,41 @@ const App = {
         setTimeout(() => banner?.remove(), offset === 0 ? 10_000 : 6_000);
     },
 
+    // Cartão "N contas para lançar": lança todas as marcadas de uma vez (data = hoje, vinculadas ao lembrete).
+    _renderDueToday(list, refDay) {
+        const card = document.getElementById('due-today-card'); if (!card) return;
+        const html = DueToday.html(list, refDay);
+        if (!html) { card.classList.add('hidden'); return; }
+        card.innerHTML = html; card.classList.remove('hidden');
+        const go = document.getElementById('due-today-go');
+        const sync = () => {
+            const ids = [...card.querySelectorAll('.due-chk:checked')].map(c => c.dataset.id);
+            go.disabled = !ids.length;
+            go.textContent = ids.length ? `Lançar ${ids.length} selecionada${ids.length > 1 ? 's' : ''} (${DueToday._brl(DueToday.sum(list, ids))})` : 'Nenhuma selecionada';
+            return ids;
+        };
+        card.querySelectorAll('.due-chk').forEach(c => c.addEventListener('change', sync));
+        sync();
+        go.addEventListener('click', async () => {
+            const ids = sync(); if (!ids.length) return;
+            go.disabled = true; go.textContent = 'Lançando…';
+            let ok = 0;
+            try {
+                for (const r of list.filter(x => ids.includes(x.id))) {
+                    await Storage.addTransaction({ value: Number(r.amount), type: r.type || 'saida', category: r.category || 'Outros',
+                        description: (r.name || 'Lembrete').slice(0, 290), date: Utils.todayLocal(), reminder_id: r.id });
+                    this._markReminderPaid(r.id); ok++;
+                }
+            } catch (e) { this.showToast('❌ Erro ao lançar: ' + e.message, true); }
+            await this.renderCurrentTab(); this.renderRemindersHome();
+            if (ok) this.showToast(`✅ ${ok} conta${ok > 1 ? 's lançadas' : ' lançada'}!`);
+        });
+    },
+
     renderRemindersHome() {
         const wrap = document.getElementById('reminders-home-section');
         if (!wrap) return;
+        document.getElementById('due-today-card')?.classList.add('hidden');   // reexibido abaixo se houver 2+ contas para lançar
 
         // Bind do botão vazio (só uma vez)
         const emptyBtn = document.getElementById('reminders-empty-btn');
@@ -2638,6 +2696,7 @@ const App = {
 
         // ── Separa pagos / não pagos e ordena por dia ──────────────────────────
         const unpaid = active.filter(r => !this.isReminderPaid(r.id)).sort((a, b) => a.day - b.day);
+        if (isCurrentMonth) this._renderDueToday(DueToday.pick(unpaid, refDay), refDay);
         const paid   = active.filter(r =>  this.isReminderPaid(r.id)).sort((a, b) => a.day - b.day);
 
         // ── Accent por urgência (só aplica a não pagos) ────────────────────────
@@ -4327,7 +4386,7 @@ const App = {
                     <div class="flex-1 min-w-0">
                         <div class="font-medium text-gray-800 truncate">${catDisplay}</div>
                         <div class="text-xs text-gray-400 truncate">${descDisplay}</div>
-                        <div class="flex flex-wrap items-center gap-1 mt-0.5">${typeBadge}${reminderBadge}${installBadge}</div>
+                        <div class="flex flex-wrap items-center gap-1 mt-0.5">${typeBadge}${reminderBadge}${installBadge}${Utils.isPendingSync(t) ? '<span class="inline-flex items-center text-xs rounded-full px-2 py-0.5 font-medium" style="background:#fef3c7;color:#92400e" title="Será enviado quando a conexão voltar">⏳ pendente de envio</span>' : ''}</div>
                         ${this.getInserterBadge(t)}
                     </div>
                     <div class="flex flex-col items-end gap-0.5">
@@ -4417,6 +4476,7 @@ const App = {
             card.innerHTML = Statement.html(cur, hist, this.formatMonthShort(month));
             card.classList.toggle('hidden', !(cur.income || cur.fixed || cur.variable || cur.invest));
             document.getElementById('statement-pdf')?.addEventListener('click', () => this.exportStatementPDF());
+            this._renderReserve(cur);
         };
         draw([]);
         const hist = [];
@@ -4428,6 +4488,21 @@ const App = {
             lists.forEach((l, i) => { const c = Statement.compute(l, deps); hist.push({ label: this.formatMonthShort(prevs[i]), rate: c.rate, cur: c }); });
         } catch { return; }
         draw(hist);
+    },
+
+    // Cartão "Reserva de emergência": 6 meses de despesas fixas x o cofrinho cujo nome contém "reserva".
+    async _renderReserve(cur) {
+        const card = document.getElementById('reserve-card'); if (!card) return;
+        const token = this._reserveToken = (this._reserveToken || 0) + 1;
+        let data = null;
+        try { data = await Cofrinhos.load(); } catch {}
+        if (token !== this._reserveToken) return;
+        const list = data && data.mode !== 'missing' ? data.cofrinhos : [];
+        const f = Reserve.findSaved(list, c => Cofrinhos._stats(c, (data.movs || []).filter(m => m.cofrinho_id === c.id)));
+        const r = Reserve.compute({ monthlyCost: cur.fixed > 0 ? cur.fixed : cur.fixed + cur.variable, saved: f.saved });
+        card.innerHTML = Reserve.html(r, f.found);
+        card.classList.toggle('hidden', !card.innerHTML.trim());
+        document.getElementById('reserve-create')?.addEventListener('click', () => Cofrinhos.openFormWithTarget(r.target, 12, 'Reserva de emergência'));
     },
 
     exportStatementPDF() {
@@ -4460,6 +4535,35 @@ const App = {
         });
         card.innerHTML = Cashflow.html(p);
         card.classList.remove('hidden');
+    },
+
+    // Cartão "Faturas futuras": parcelas dos próximos meses (só no mês atual, e só se houver parcelas).
+    async _renderFutureBills(isPeriod) {
+        const card = document.getElementById('future-bills-card'); if (!card) return;
+        if (isPeriod || this.currentMonth !== Utils.monthKeyLocal()) { card.classList.add('hidden'); return; }
+        const token = this._fbToken = (this._fbToken || 0) + 1;
+        const now = new Date(), end = new Date(now.getFullYear(), now.getMonth() + FutureBills.MONTHS, 0);
+        let list = [];
+        try { list = await Storage.getTransactions({ from: Utils.todayLocal(), to: this._localYmd(end) }); } catch { return; }
+        if (token !== this._fbToken) return;
+        const r = FutureBills.compute(list, now, t => Storage.getBehavior(t.type) === 'subtrai');
+        card.innerHTML = FutureBills.html(r);
+        card.classList.toggle('hidden', !r.any);
+    },
+
+    // Paleta Okabe-Ito (segura para daltonismo) + textura por fatia, para não depender só da cor.
+    CHART_PALETTE: ['#0072B2', '#E69F00', '#009E73', '#D55E00', '#56B4E9', '#CC79A7', '#b8a900', '#6b7280'],
+    _chartPattern(color, i) {
+        const kind = i % 4;                                  // 0 = liso; 1 = listras; 2 = pontos; 3 = grade
+        if (kind === 0 || typeof document === 'undefined') return color;
+        const c = document.createElement('canvas'); c.width = c.height = 10;
+        const g = c.getContext && c.getContext('2d'); if (!g) return color;
+        g.fillStyle = color; g.fillRect(0, 0, 10, 10);
+        g.strokeStyle = g.fillStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2;
+        if (kind === 1) { g.beginPath(); g.moveTo(0, 10); g.lineTo(10, 0); g.stroke(); }
+        else if (kind === 2) { g.beginPath(); g.arc(5, 5, 1.6, 0, 7); g.fill(); }
+        else { g.strokeRect(0, 0, 10, 10); }
+        return g.createPattern(c, 'repeat') || color;
     },
 
     async renderSummary() {
@@ -4500,6 +4604,7 @@ const App = {
         document.getElementById('sum-income').textContent  = this.formatCurrency(summary.income);
         document.getElementById('sum-expense').textContent = this.formatCurrency(summary.expense);
         document.getElementById('sum-balance').textContent = this.formatCurrency(summary.balance);
+        this._renderFutureBills(!!per);
         this._renderStatement(txns, !!per);
         this._renderCashflow(summary, !!per);
 
@@ -4522,11 +4627,13 @@ const App = {
 
         // ── Donut chart ────────────────────────────────────────────────────────
         const labels = [], data = [], colors = [];
-        const palette = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#14b8a6'];
+        const palette = this.CHART_PALETTE;   // Okabe-Ito: distinguível por quem tem daltonismo
         let ci = 0;
         for (const [cat, totals] of Object.entries(catTotals)) {
             if (totals.expense > 0) { labels.push(cat); data.push(totals.expense); colors.push(palette[ci++ % palette.length]); }
         }
+        const total = data.reduce((a, b) => a + b, 0) || 1;
+        const legendLabels = labels.map((l, i) => `${l} · ${Math.round((data[i] / total) * 100)}%`);
 
         if (this.chart) this.chart.destroy();
         const wrap = document.getElementById('expense-chart-wrap');
@@ -4534,11 +4641,11 @@ const App = {
             wrap.innerHTML = '<canvas id="expense-chart"></canvas>';
             this.chart = new Chart(document.getElementById('expense-chart'), {
                 type: 'doughnut',
-                data: { labels, datasets: [{ data, backgroundColor: colors, borderWidth: 2, borderColor: '#fff' }] },
+                data: { labels: legendLabels, datasets: [{ data, backgroundColor: colors.map((c, i) => this._chartPattern(c, i)), borderWidth: 2, borderColor: '#fff' }] },
                 options: {
                     responsive: true,
                     plugins: {
-                        legend: { position: 'bottom', labels: { padding: 12, font: { size: 12 } } },
+                        legend: { position: 'bottom', labels: { padding: 12, font: { size: 14, weight: '600' }, usePointStyle: true, pointStyle: 'rectRounded' } },
                         tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${this.formatCurrency(ctx.parsed)}` } }
                     }
                 }

@@ -12,7 +12,7 @@ w.Chart = function () { return { destroy() {}, update() {} }; };
 w.matchMedia = w.matchMedia || (() => ({ matches: false, addEventListener() {}, addListener() {} }));
 const ctx = dom.getInternalVMContext();
 new vm.Script("var IS_SUPABASE_CONFIGURED = true; var Auth = { user: null, init: () => new Promise(() => {}) }; var PushNotif = { syncSoon() {} };").runInContext(ctx);
-for (const f of ['utils.js', 'storage.js', 'nlp.js', 'insights.js', 'metrics.js', 'favorites.js', 'favorites-ui.js', 'restore.js', 'app.js']) new vm.Script(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), { filename: f }).runInContext(ctx);
+for (const f of ['utils.js', 'storage.js', 'nlp.js', 'insights.js', 'metrics.js', 'favorites.js', 'favorites-ui.js', 'due-today.js', 'future-bills.js', 'restore.js', 'app.js']) new vm.Script(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), { filename: f }).runInContext(ctx);
 const get = n => new vm.Script(n).runInContext(ctx);
 const App = get('App'), Auth = get('Auth');
 const chamadas = [];
