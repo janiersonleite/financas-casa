@@ -1176,6 +1176,22 @@ const Cofrinhos = {
         setTimeout(() => document.getElementById('cof-name')?.focus(), 100);
     },
 
+    // Vindo do simulador de aporte: abre "Novo cofrinho" já com a meta (e a data estimada, se houver).
+    async openFormWithTarget(target, months = null) {
+        this.view = 'cofrinhos';
+        try { localStorage.setItem('invest_view', 'cofrinhos'); } catch {}
+        await App.renderInvestmentsTab();
+        this.openForm();
+        const t = Number(target) || 0;
+        if (t > 0) document.getElementById('cof-target').value = App._toMaskedCurrency(t);
+        if (months > 0) {
+            const d = new Date(); d.setMonth(d.getMonth() + months);
+            const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            const has = document.getElementById('cof-has-target'), td = document.getElementById('cof-target-date');
+            if (has && td) { has.checked = true; td.value = ymd; td.classList.remove('hidden'); }
+        }
+    },
+
     closeForm() {
         document.getElementById('cofrinho-form-modal')?.classList.add('hidden');
         this._editId = null;
