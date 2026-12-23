@@ -1727,6 +1727,7 @@ const App = {
     },
 
     closeModal() {
+        this._budgetSeen = null; document.getElementById('modal-budget-alert')?.classList.add('hidden');
         Metrics.cancel();               // fechou sem salvar (ao salvar, Metrics.end() já rodou)
         document.getElementById('modal-overlay').classList.add('hidden');
         this.editingId         = null;
@@ -1920,9 +1921,34 @@ const App = {
         }
     },
 
+    // true = pode salvar. Despesa de categoria com meta e >= 80% do limite: mostra o aviso e pede um segundo toque.
+    async _budgetConfirmOk(value) {
+        const box = document.getElementById('modal-budget-alert');
+        const type = document.getElementById('modal-type').value, category = document.getElementById('modal-category').value || 'Outros';
+        const date = document.getElementById('modal-date').value;
+        const sig = `${type}|${category}|${value}|${date}`;
+        if (this._budgetSeen === sig) return true;               // já viu o aviso para estes dados
+        const isExp = t => Storage.getBehavior(t.type) === 'subtrai' && !Storage.getInvestRole(t.type);
+        if (!(Storage.getBehavior(type) === 'subtrai' && !Storage.getInvestRole(type)) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { box?.classList.add('hidden'); return true; }
+        let r = null;
+        try {
+            const monthTxns = await Storage.getTransactions({ month: date.slice(0, 7) });
+            r = Budget.check({ goals: Storage.getGoals(), category, value, date, monthTxns, isExpense: isExp, ignoreId: this.editingId });
+        } catch { return true; }
+        if (!r) { box?.classList.add('hidden'); return true; }
+        const danger = r.level === 'danger';
+        box.className = `rounded-xl border px-3 py-2 text-xs ${danger ? 'bg-red-50 border-red-200 text-red-700' : 'bg-amber-50 border-amber-200 text-amber-800'}`;
+        document.getElementById('modal-budget-text').innerHTML = (danger ? '⚠ ' : '⚠ ') + Budget.message(r);
+        this._budgetSeen = sig;
+        return false;
+    },
+
     async saveModal() {
         const value = this._parseMaskedCurrency(document.getElementById('modal-value').value);
         if (!value || value <= 0) { this.shake(document.getElementById('modal-value')); return; }
+
+        // Alerta de orçamento: avisa uma vez; o segundo toque em Salvar (sem mudar valor/categoria/data) lança mesmo assim.
+        if (!(await this._budgetConfirmOk(value))) return;
 
         const installQty = !this.editingId ? (this._installmentQty || 1) : 1;
         const baseDesc   = (document.getElementById('modal-description').value || 'Sem descrição').slice(0, 290);
