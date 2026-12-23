@@ -1177,11 +1177,12 @@ const Cofrinhos = {
     },
 
     // Vindo do simulador de aporte: abre "Novo cofrinho" já com a meta (e a data estimada, se houver).
-    async openFormWithTarget(target, months = null) {
+    async openFormWithTarget(target, months = null, name = '') {
         this.view = 'cofrinhos';
         try { localStorage.setItem('invest_view', 'cofrinhos'); } catch {}
         await App.renderInvestmentsTab();
         this.openForm();
+        if (name) document.getElementById('cof-name').value = name;
         const t = Number(target) || 0;
         if (t > 0) document.getElementById('cof-target').value = App._toMaskedCurrency(t);
         if (months > 0) {
