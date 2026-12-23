@@ -4417,6 +4417,7 @@ const App = {
             card.innerHTML = Statement.html(cur, hist, this.formatMonthShort(month));
             card.classList.toggle('hidden', !(cur.income || cur.fixed || cur.variable || cur.invest));
             document.getElementById('statement-pdf')?.addEventListener('click', () => this.exportStatementPDF());
+            this._renderReserve(cur);
         };
         draw([]);
         const hist = [];
@@ -4428,6 +4429,21 @@ const App = {
             lists.forEach((l, i) => { const c = Statement.compute(l, deps); hist.push({ label: this.formatMonthShort(prevs[i]), rate: c.rate, cur: c }); });
         } catch { return; }
         draw(hist);
+    },
+
+    // Cartão "Reserva de emergência": 6 meses de despesas fixas x o cofrinho cujo nome contém "reserva".
+    async _renderReserve(cur) {
+        const card = document.getElementById('reserve-card'); if (!card) return;
+        const token = this._reserveToken = (this._reserveToken || 0) + 1;
+        let data = null;
+        try { data = await Cofrinhos.load(); } catch {}
+        if (token !== this._reserveToken) return;
+        const list = data && data.mode !== 'missing' ? data.cofrinhos : [];
+        const f = Reserve.findSaved(list, c => Cofrinhos._stats(c, (data.movs || []).filter(m => m.cofrinho_id === c.id)));
+        const r = Reserve.compute({ monthlyCost: cur.fixed > 0 ? cur.fixed : cur.fixed + cur.variable, saved: f.saved });
+        card.innerHTML = Reserve.html(r, f.found);
+        card.classList.toggle('hidden', !card.innerHTML.trim());
+        document.getElementById('reserve-create')?.addEventListener('click', () => Cofrinhos.openFormWithTarget(r.target, 12, 'Reserva de emergência'));
     },
 
     exportStatementPDF() {
