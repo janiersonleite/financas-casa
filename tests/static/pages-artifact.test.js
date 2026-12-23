@@ -45,7 +45,7 @@ test('_site contém tudo que index.html, sw.js e manifest.json referenciam', () 
 });
 
 test('só arquivos do app: nenhum arquivo extra além do referenciado', () => {
-  assert.deepEqual(arquivos.filter(f => !/^(index\.html|sw\.js|manifest\.json|icon\.svg|icons\/.+|js\/.+|css\/app\.css)$/.test(f)), []);
+  assert.deepEqual(arquivos.filter(f => !/^(index\.html|sw\.js|manifest\.json|version\.json|icon\.svg|icons\/.+|js\/.+|css\/app\.css)$/.test(f)), []);
 });
 
 test('referência a arquivo inexistente quebra o build', () => {

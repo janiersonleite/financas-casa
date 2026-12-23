@@ -55,6 +55,8 @@ function build(out) {
   const app = path.join(out, 'js/app.js'), sw = path.join(out, 'sw.js');
   fs.writeFileSync(app, fs.readFileSync(app, 'utf8').replace(/const APP_VERSION = '[^']*'/g, `const APP_VERSION = '${ts}'`));
   fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/app-runtime-v[^']*/g, `app-runtime-v${cacheVer}`));
+  // version.json: o app compara com a APP_VERSION instalada e avisa "Nova versão disponível" (js/update-check.js)
+  fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ version: ts }) + '\n');
   return { lista, ts };
 }
 
