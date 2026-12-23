@@ -803,6 +803,31 @@ const Storage = {
     // (nome sem "_" é o que getCategories/loadCategories usam).
     get defaultCategories() { return [...this._defaultCategories]; },
 
+    // Categoria de reserva: toda carteira tem "Outros", para receber o lançamento quando nenhuma outra combina.
+    // Se a carteira não criou a sua, entra uma só do app (id "d-…", sem linha no banco: o lançamento guarda o nome).
+    FALLBACK_CATEGORY: 'Outros',
+    isFallbackCategory(name) {
+        return String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === 'outros';
+    },
+    _withFallbackCategory(cats) {
+        if (!cats.length || cats.some(c => this.isFallbackCategory(c.name))) return cats; // vazia: quem chama usa as padrão
+        return [...cats, { emoji: '📦', keywords: [], type: 'both', sort_order: 99,
+            ...(this._getCatOverrides()['d-fallback'] || {}), id: 'd-fallback', name: this.FALLBACK_CATEGORY }];
+    },
+
+    // Categoria padrão ESCOLHIDA pelo usuário (por carteira, neste aparelho, como as metas): recebe o que o app não reconhece.
+    // Vazio = "Outros".
+    _defaultCategoryKey(fid) { return 'default_category_' + (fid && fid !== 'null' ? fid : 'personal'); },
+    getDefaultCategory(fid = this.activeFinancaId) {
+        try { return localStorage.getItem(this._defaultCategoryKey(fid)) || ''; } catch { return ''; }
+    },
+    setDefaultCategory(name, fid = this.activeFinancaId) {
+        try {
+            if (name && name !== this.FALLBACK_CATEGORY) localStorage.setItem(this._defaultCategoryKey(fid), name);
+            else localStorage.removeItem(this._defaultCategoryKey(fid));
+        } catch {}
+    },
+
     // ── Helpers para overrides de categorias padrão ──────────────────────────
     _isDefaultId(id) {
         return typeof id === 'string' && id.startsWith('d-');
@@ -821,7 +846,8 @@ const Storage = {
             .map(c => overrides[c.id] ? { ...c, ...overrides[c.id] } : c);
     },
 
-    async getCategories() {
+    async getCategories() { return this._withFallbackCategory(await this._fetchCategories()); },
+    async _fetchCategories() {
         const fid = (this.activeFinancaId && this.activeFinancaId !== 'null') ? this.activeFinancaId : null;
         const cacheKey = 'cat_cache_' + (fid || 'personal');
         const _getCached = () => { try { return JSON.parse(localStorage.getItem(cacheKey) || '[]'); } catch { return []; } };
@@ -859,7 +885,8 @@ const Storage = {
     },
 
     // Busca categorias de uma finança específica (independente da ativa)
-    async getCategoriesForFinanca(fid) {
+    async getCategoriesForFinanca(fid) { return this._withFallbackCategory(await this._fetchCategoriesForFinanca(fid)); },
+    async _fetchCategoriesForFinanca(fid) {
         const safeFid = (fid && fid !== 'null') ? fid : null;
         if (this.isCloud) {
             // Cache offline por finança (mesma chave que getCategories usa)

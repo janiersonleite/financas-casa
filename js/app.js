@@ -58,6 +58,10 @@ const App = {
     _LEARN_KEY: 'financas_learned_cats',  // chave localStorage para aprendizado
     _recentCatMap: null,                  // cache: descrição normalizada → { cat: score } dos últimos 3 meses
     _recentCatMapLoadedAt: 0,             // timestamp do último rebuild (ms)
+    _catAuto:           false,  // true quando a categoria atual foi sugerida pelo app (não escolhida)
+    _catBase:           null,   // categoria para onde voltar quando a sugestão deixa de valer
+    _catIsDefault:      false,  // true quando nada foi reconhecido e a categoria mostrada é a padrão da carteira
+    _modalKeepCat:      null,   // categoria gravada no lançamento em edição (fica na lista mesmo se excluída)
     _catUserPicked:     false,  // true quando usuário escolheu categoria manualmente no modal
 
     // ─── Init ─────────────────────────────────────────────────────────────────
@@ -1067,7 +1071,9 @@ const App = {
         });
         document.getElementById('modal-types-container').addEventListener('click', e => {
             const btn = e.target.closest('[data-type-btn]');
-            if (btn) this.selectModalType(btn.dataset.typeBtn);
+            if (!btn) return;
+            this.selectModalType(btn.dataset.typeBtn);
+            if (this._catIsDefault && !this.editingId) this.renderCategorySelect(''); // a padrão depende do tipo (Entrada/Saída)
         });
         document.getElementById('manage-types-link')?.addEventListener('click', () => this.openTypesModal());
 
@@ -1196,13 +1202,15 @@ const App = {
         // Detecta quando o usuário escolhe a categoria manualmente
         document.getElementById('modal-category')?.addEventListener('change', () => {
             this._catUserPicked = true;
+            this._catIsDefault = false;
             this._syncTypeToCategory(); // categoria de entrada/saída ajusta o tipo do lançamento
             const badge = document.getElementById('cat-learned-badge');
             if (badge) badge.classList.add('hidden'), badge.classList.remove('inline-flex');
             // Correção manual: aprende imediatamente com peso 2 (sobrepõe sugestão errada mais rápido)
             const desc = document.getElementById('modal-description')?.value?.trim();
             const cat  = document.getElementById('modal-category')?.value;
-            if (desc && cat && cat !== 'Outros') this._learnCategory(desc, cat, 2);
+            if (desc && Storage.isFallbackCategory(cat)) this._forgetLearned(desc);
+            else if (desc && cat) this._learnCategory(desc, cat, 2);
             this._checkReminderSuggestByCategory();
         });
 
@@ -1242,6 +1250,7 @@ const App = {
                 if (!text || !catSel) return;
 
                 // 1) Keywords estáticos via NLP — prioridade máxima (curados, específicos)
+                const has = n => !!n && !Storage.isFallbackCategory(n) && [...catSel.options].some(o => o.value === n); // só sugere o que existe na lista
                 const nlpCat = NLP.extractCategoryStatic(text);
                 // 2) 🆕 Histórico RECENTE (últimos 3 meses) — mais confiável que o mapa geral
                 const recentResult = this._suggestFromRecent(text);
@@ -1250,15 +1259,15 @@ const App = {
 
                 // Ordem: keyword estático > histórico recente > mapa aprendido geral
                 let suggested, source, confidence;
-                if (nlpCat && nlpCat !== 'Outros') {
+                if (has(nlpCat)) {
                     suggested  = nlpCat;
                     source     = 'static';
                     confidence = 0;
-                } else if (recentResult) {
+                } else if (has(recentResult?.cat)) {
                     suggested  = recentResult.cat;
                     source     = 'recent';
                     confidence = recentResult.confidence;
-                } else if (learnedResult) {
+                } else if (has(learnedResult?.cat)) {
                     suggested  = learnedResult.cat;
                     source     = 'learned';
                     confidence = learnedResult.confidence;
@@ -1270,6 +1279,8 @@ const App = {
 
                 if (suggested && suggested !== 'Outros') {
                     catSel.value = suggested;
+                    this._catAuto = true;
+                    this._catIsDefault = false;
                     // Categoria preenchida automaticamente (aprendizado/NLP) não dispara 'change',
                     // então sincroniza o tipo (Entrada/Saída) conforme a direção da categoria.
                     this._syncTypeToCategory();
@@ -1289,6 +1300,8 @@ const App = {
                     }
                     this._checkReminderSuggestByCategory();
                 } else {
+                    // Nada combina com a nova descrição: desfaz a sugestão automática anterior
+                    if (this._catAuto) { this._catAuto = false; this.renderCategorySelect(this._catBase); }
                     if (badge) badge.classList.add('hidden'), badge.classList.remove('inline-flex');
                 }
             }, 300);
@@ -1641,7 +1654,14 @@ const App = {
         document.getElementById('modal-notes').value       = data.notes || '';
         this.renderModalTypeBtns();
         this.selectModalType(data.type || 'saida');
-        this.renderCategorySelect(data.category || 'Outros');
+        // Editando: a categoria gravada continua na lista mesmo que tenha sido excluída da carteira
+        this._modalKeepCat = this.editingId ? (data.category || null) : null;
+        // Categoria adivinhada pelo texto/voz (data.original): "Outros" ali quer dizer "não reconheci" → padrão da carteira
+        const guessed = !this.editingId && data.original !== undefined;
+        const initialCat = guessed && Storage.isFallbackCategory(data.category) ? '' : (data.category || '');
+        this._catAuto = guessed && !!initialCat;
+        this._catBase = guessed ? '' : initialCat;
+        this.renderCategorySelect(initialCat);
         // Novo lançamento: se a categoria pré-selecionada tem direção (entrada/saída),
         // o tipo acompanha — evita abrir uma categoria de Entrada como Saída.
         if (!this.editingId) this._syncTypeToCategory();
@@ -2059,7 +2079,8 @@ const App = {
             }
 
             // Aprende associação descrição → categoria para sugestões futuras
-            this._learnCategory(baseDesc, base.category);
+            // (a categoria padrão, usada por falta de opção, não ensina nada)
+            if (!this._catIsDefault) this._learnCategory(baseDesc, base.category);
             // Invalida cache do histórico recente para refletir o novo lançamento
             this._recentCatMap = null;
             this._recentCatMapLoadedAt = 0;
@@ -2177,7 +2198,7 @@ const App = {
         if (!sel) return;
         const cats = (this._modalCategories?.length) ? this._modalCategories : this.categories;
         const cat  = cats.find(c => c.name === sel.value);
-        if (!cat) return;
+        if (!cat || Storage.isFallbackCategory(cat.name)) return; // "Outros" recebe qualquer tipo
         const catType = cat.type;
         if (catType !== 'entrada' && catType !== 'saida') return; // 'both' → não força direção
         const current = document.getElementById('modal-type')?.value;
@@ -3616,6 +3637,8 @@ const App = {
             const sel = document.getElementById('modal-category');
             if (sel && [...sel.options].some(o => o.value === parsed.category)) {
                 sel.value = parsed.category;
+                this._catAuto = true;
+                this._catIsDefault = false;
                 this._catUserPicked = false; // não bloqueia sugestões futuras
             }
         }
@@ -3852,7 +3875,7 @@ const App = {
 
     // Incrementa contagem de (token → categoria) no mapa com peso opcional
     _learnCategory(description, category, weight = 1) {
-        if (!description || !category || category === 'Outros') return;
+        if (!description || !category || Storage.isFallbackCategory(category)) return;
         const map  = this._getLearnedMap();
         const norm = str => str.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
         const normalized = norm(description);
@@ -3872,6 +3895,16 @@ const App = {
             map[token][category] = (map[token][category] || 0) + weight;
         }
 
+        this._saveLearnedMap(map);
+        NLP.setLearnedMap(this._resolveLearnedMap(map));
+    },
+
+    // Usuário disse que esta descrição fica em "Outros": esquece a categoria aprendida para ela
+    _forgetLearned(description) {
+        const key = description.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        const map = this._getLearnedMap();
+        delete map[`__exact__:${key}`];
+        delete map[key];
         this._saveLearnedMap(map);
         NLP.setLearnedMap(this._resolveLearnedMap(map));
     },
@@ -5843,7 +5876,7 @@ const App = {
     handleCompoundCommand(text) {
         const segments = NLP.splitCompoundCommand(text);
         if (segments.length <= 1) return false; // não é composto
-        const parsedList = segments.map(s => NLP.parse(s));
+        const parsedList = segments.map(s => { const p = NLP.parse(s); return { ...p, category: this._categoryOrDefault(Storage.isFallbackCategory(p.category) ? '' : p.category, this.categories, p.type) }; });
         // Só vale a pena se ≥2 segmentos tiverem valor
         const validCount = parsedList.filter(p => p.value && p.value > 0).length;
         if (validCount < 2) return false;
@@ -7481,8 +7514,8 @@ const App = {
     // ─── Categories ───────────────────────────────────────────────────────────
     _sortCategories(cats) {
         return [...cats].sort((a, b) => {
-            if (a.name === 'Outros') return 1;
-            if (b.name === 'Outros') return -1;
+            if (Storage.isFallbackCategory(a.name)) return 1;
+            if (Storage.isFallbackCategory(b.name)) return -1;
             return a.name.localeCompare(b.name, 'pt-BR');
         });
     },
@@ -7517,6 +7550,7 @@ const App = {
         const name  = document.getElementById('modal-cat-name-input')?.value.trim().slice(0, 40);
         const emoji = Utils.cleanEmoji(document.getElementById('modal-cat-emoji-input')?.value, '📦');
         if (!name) { document.getElementById('modal-cat-name-input')?.focus(); return; }
+        if (Storage.isFallbackCategory(name)) { this.showToast('⚠️ A categoria "Outros" já existe.', true); return; }
 
         const btn = document.getElementById('modal-cat-save-btn');
         btn.disabled = true; btn.textContent = 'Criando...';
@@ -7569,17 +7603,33 @@ const App = {
         });
     },
 
+    // Nome da categoria se ela existe na lista; senão, a padrão da carteira (nunca a primeira da lista)
+    _categoryOrDefault(name, cats, type, fid) {
+        return cats.some(c => c.name === name) ? name : this.defaultCategoryFor(type, cats, fid);
+    },
+
+    // Categoria padrão escolhida pelo usuário, se ainda existe e serve para o tipo (uma só de Saída não recebe Entrada);
+    // senão, "Outros"
+    defaultCategoryFor(type, cats = this.categories, fid) {
+        const chosen = cats.find(c => c.name === Storage.getDefaultCategory(fid));
+        const behavior = Storage.getBehavior(type || 'saida');
+        const fits = chosen && !(chosen.type === 'saida' && behavior === 'soma') && !(chosen.type === 'entrada' && behavior === 'subtrai');
+        return (fits ? chosen : cats.find(c => Storage.isFallbackCategory(c.name)))?.name || Storage.FALLBACK_CATEGORY;
+    },
+
     renderCategorySelect(selectedVal) {
         const sel = document.getElementById('modal-category');
         if (!sel) return;
-        const current = selectedVal ?? sel.value ?? 'Outros';
+        const current = selectedVal ?? sel.value;   // '' = não reconhecida
         // Usa categorias do perfil escolhido no modal; [] vazio cai para o perfil ativo
-        const cats = (this._modalCategories?.length) ? this._modalCategories : this.categories;
+        let cats = (this._modalCategories?.length) ? this._modalCategories : this.categories;
+        const keep = this.editingId && this._modalKeepCat;
+        if (keep && !cats.some(c => c.name === keep)) cats = [{ name: keep, emoji: '🏷️' }, ...cats];
         sel.innerHTML = cats.map(c =>
             `<option value="${Utils.esc(c.name)}">${Utils.esc(c.emoji)} ${Utils.esc(c.name)}</option>`
         ).join('');
-        sel.value = current;
-        if (!sel.value && cats.length) sel.value = cats[0].name;
+        sel.value = this._categoryOrDefault(current, cats, document.getElementById('modal-type')?.value, this._modalFinancaId || undefined);
+        if (selectedVal !== undefined || sel.value !== current) this._catIsDefault = sel.value !== current;
     },
 
     renderQuickButtons() {
@@ -7711,6 +7761,11 @@ const App = {
         const modal = document.getElementById('category-modal');
         document.getElementById('category-modal-close')?.addEventListener('click', () => this.closeCategoryModal());
         modal?.addEventListener('click', e => { if (e.target === modal) this.closeCategoryModal(); });
+        document.getElementById('default-category-select')?.addEventListener('change', e => {
+            Storage.setDefaultCategory(e.target.value);
+            this.renderCategoryList();
+            this.showToast(`✅ Categoria padrão: ${e.target.value}`);
+        });
         document.getElementById('category-add-btn')?.addEventListener('click', () => this.openCategoryForm());
 
         const fModal = document.getElementById('category-form-modal');
@@ -7778,22 +7833,45 @@ const App = {
         document.getElementById('category-modal').classList.add('hidden');
     },
 
+    // Padrão escolhida (sem olhar o tipo): a que aparece marcada na janela Categorias
+    _chosenDefaultCategory() {
+        const name = Storage.getDefaultCategory();
+        return this.categories.some(c => c.name === name) ? name
+            : (this.categories.find(c => Storage.isFallbackCategory(c.name))?.name || Storage.FALLBACK_CATEGORY);
+    },
+
+    _renderDefaultCategoryPicker() {
+        const sel = document.getElementById('default-category-select');
+        if (!sel) return;
+        sel.innerHTML = this.categories.map(c => `<option value="${Utils.esc(c.name)}">${Utils.esc(c.emoji)} ${Utils.esc(c.name)}</option>`).join('');
+        sel.value = this._chosenDefaultCategory();
+        const type = this.categories.find(c => c.name === sel.value)?.type;
+        const note = document.getElementById('default-category-note');
+        note.textContent = type === 'saida' ? 'Esta categoria é só de Saída. Entradas não reconhecidas vão para "Outros".'
+            : type === 'entrada' ? 'Esta categoria é só de Entrada. Saídas não reconhecidas vão para "Outros".' : '';
+        note.classList.toggle('hidden', !note.textContent || Storage.isFallbackCategory(sel.value));
+    },
+
     renderCategoryList() {
         const container = document.getElementById('category-list');
         if (!container) return;
 
+        const chosenDefault = this._chosenDefaultCategory();
         const typeBadge = {
             saida:   '<span class="text-xs px-1.5 py-0.5 rounded-full bg-red-100 text-red-600">Saída</span>',
             entrada: '<span class="text-xs px-1.5 py-0.5 rounded-full bg-green-100 text-green-600">Entrada</span>',
             both:    '<span class="text-xs px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500">Ambos</span>'
         };
 
+        this._renderDefaultCategoryPicker();
         container.innerHTML = this.categories.map(cat => {
             const isDefault  = Storage._isDefaultId(cat.id);
+            const isFallback = Storage.isFallbackCategory(cat.name);
+            const isChosen   = cat.name === chosenDefault;
             const isModified = isDefault && Storage._getCatOverrides()[cat.id];
-            const badge      = isDefault
+            const badge      = isDefault && !isFallback
                 ? `<span class="text-xs px-1.5 py-0.5 rounded-full ${isModified ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-400'}">
-                       ${isModified ? 'modificada' : 'padrão'}
+                       ${isModified ? 'modificada' : 'do app'}
                    </span>`
                 : '';
             return `<div class="flex items-center gap-3 py-2.5 border-b border-gray-50 last:border-0">
@@ -7803,10 +7881,11 @@ const App = {
                     <div class="flex items-center gap-1 mt-0.5">
                         ${typeBadge[cat.type] || ''}${badge ? '&nbsp;' + badge : ''}
                     </div>
+                    ${isChosen ? '<p class="text-xs font-semibold text-emerald-700 mt-0.5">⭐ Categoria padrão</p>' : ''}
                 </div>
                 <div class="flex items-center gap-0 flex-shrink-0">
                     <button class="cat-edit-btn text-gray-400 hover:text-emerald-600 px-2 text-lg" data-cat-id="${cat.id}" title="Editar">✏️</button>
-                    <button class="cat-del-btn text-gray-400 hover:text-red-500 px-1 text-lg"  data-cat-id="${cat.id}" title="Excluir">🗑</button>
+                    ${isFallback ? '<span class="invisible px-1 text-lg" aria-hidden="true">🗑</span>' : `<button class="cat-del-btn text-gray-400 hover:text-red-500 px-1 text-lg"  data-cat-id="${cat.id}" title="Excluir">🗑</button>`}
                 </div>
             </div>`;
         }).join('');
@@ -7827,6 +7906,7 @@ const App = {
                 if (!confirm(msg)) return;
                 try {
                     await Storage.deleteCategory(cat.id);
+                    if (Storage.getDefaultCategory() === cat.name) Storage.setDefaultCategory('');
                     this.categories = this.categories.filter(c => c.id !== cat.id);
                     NLP.setCategoryMap(this.categories);
                     this.renderCategoryList();
@@ -7845,6 +7925,7 @@ const App = {
         document.getElementById('cat-emoji-input').value = emoji;
         document.getElementById('cat-emoji-btn').textContent = emoji;
         document.getElementById('cat-name-input').value    = cat?.name    || '';
+        document.getElementById('cat-name-input').readOnly = !!cat && Storage.isFallbackCategory(cat.name); // "Outros" não muda de nome
         document.getElementById('cat-keywords-input').value = (cat?.keywords || []).join(', ');
         document.getElementById('cat-type-input').value    = cat?.type    || 'saida';
         document.getElementById('cat-noperson-input').checked = !!cat?.no_person;
@@ -7876,6 +7957,9 @@ const App = {
         const noPerson = !!document.getElementById('cat-noperson-input')?.checked;
 
         if (!name) { document.getElementById('cat-name-input').focus(); return; }
+        if (Storage.isFallbackCategory(name) && !Storage.isFallbackCategory(this.categories.find(c => c.id === this.editingCatId)?.name)) {
+            this.showToast('⚠️ A categoria "Outros" já existe.', true); return;
+        }
 
         const btn = document.getElementById('cat-form-save');
         btn.disabled = true; btn.textContent = 'Salvando...';
@@ -7886,6 +7970,7 @@ const App = {
                 await Storage.updateCategory(this.editingCatId, { name, emoji, keywords, type, no_person: noPerson });
                 // Propaga o novo nome para lançamentos/lembretes existentes (referência por texto)
                 if (oldName && oldName !== name) await Storage.renameCategoryEverywhere(oldName, name);
+                if (oldName && Storage.getDefaultCategory() === oldName) Storage.setDefaultCategory(name);
                 const idx = this.categories.findIndex(c => c.id === this.editingCatId);
                 if (idx !== -1) this.categories[idx] = { ...this.categories[idx], name, emoji, keywords, type, no_person: noPerson };
             } else {

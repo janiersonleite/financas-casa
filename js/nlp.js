@@ -549,9 +549,8 @@ const NLP = {
     // Extrai categoria usando APENAS keywords estaticos (sem mapa aprendido).
     // Usado pela UI do modal para garantir que 'frango' => Alimentacao sem ambiguidade.
     extractCategoryStatic(text) {
-        const cats = this.dynamicCategories
-            ? { ...this.categories, ...this.dynamicCategories }
-            : this.categories;
+        // Só as categorias que a carteira TEM (setCategoryMap já junta as palavras-chave embutidas nelas)
+        const cats = this.dynamicCategories || this.categories;
         const norm = this._stripAmounts(text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
         // 0. Nome exato de categoria — PRIORIDADE ABSOLUTA
         //    Categoria do usuario ("Feira") vence keyword estatico ("feira"=>Alimentacao)
@@ -573,10 +572,8 @@ const NLP = {
         return 'Outros';
     },
     extractCategory(text) {
-        // Usa dynamicCategories se disponível; caso contrário, estático puro
-        const cats = this.dynamicCategories
-            ? { ...this.categories, ...this.dynamicCategories }
-            : this.categories;
+        // Só as categorias que a carteira TEM (setCategoryMap já junta as palavras-chave embutidas nelas)
+        const cats = this.dynamicCategories || this.categories;
         const norm = this._stripAmounts(text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
 
         // 0. Nome exato de categoria — PRIORIDADE ABSOLUTA

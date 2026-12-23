@@ -169,7 +169,7 @@
  },
  {
   "file": "js/app.js",
-  "key": "app.js|<button class=\"cat-del-btn text-gray-400 hover:text-red-500 px-1 text-lg\"  data-cat-id=\"${cat.id}\" title=\"Excluir\">🗑</button>|cat.id",
+  "key": "app.js|${isFallback ? '<span class=\"invisible px-1 text-lg\" aria-hidden=\"true\">🗑</span>' : `<button class=\"cat-del-btn text-gray-400 hover:text-red-500 px-1 text-lg\"  data-cat-id=\"${cat.id}\" title=\"Excluir\">🗑</button>`}|cat.id",
   "line": 7380,
   "expr": "cat.id",
   "cls": "NAO_CONTROLADO",
