@@ -4353,7 +4353,7 @@ const App = {
                     <div class="flex-1 min-w-0">
                         <div class="font-medium text-gray-800 truncate">${catDisplay}</div>
                         <div class="text-xs text-gray-400 truncate">${descDisplay}</div>
-                        <div class="flex flex-wrap items-center gap-1 mt-0.5">${typeBadge}${reminderBadge}${installBadge}</div>
+                        <div class="flex flex-wrap items-center gap-1 mt-0.5">${typeBadge}${reminderBadge}${installBadge}${Utils.isPendingSync(t) ? '<span class="inline-flex items-center text-xs rounded-full px-2 py-0.5 font-medium" style="background:#fef3c7;color:#92400e" title="Será enviado quando a conexão voltar">⏳ pendente de envio</span>' : ''}</div>
                         ${this.getInserterBadge(t)}
                     </div>
                     <div class="flex flex-col items-end gap-0.5">
@@ -4443,6 +4443,7 @@ const App = {
             card.innerHTML = Statement.html(cur, hist, this.formatMonthShort(month));
             card.classList.toggle('hidden', !(cur.income || cur.fixed || cur.variable || cur.invest));
             document.getElementById('statement-pdf')?.addEventListener('click', () => this.exportStatementPDF());
+            this._renderReserve(cur);
         };
         draw([]);
         const hist = [];
@@ -4454,6 +4455,21 @@ const App = {
             lists.forEach((l, i) => { const c = Statement.compute(l, deps); hist.push({ label: this.formatMonthShort(prevs[i]), rate: c.rate, cur: c }); });
         } catch { return; }
         draw(hist);
+    },
+
+    // Cartão "Reserva de emergência": 6 meses de despesas fixas x o cofrinho cujo nome contém "reserva".
+    async _renderReserve(cur) {
+        const card = document.getElementById('reserve-card'); if (!card) return;
+        const token = this._reserveToken = (this._reserveToken || 0) + 1;
+        let data = null;
+        try { data = await Cofrinhos.load(); } catch {}
+        if (token !== this._reserveToken) return;
+        const list = data && data.mode !== 'missing' ? data.cofrinhos : [];
+        const f = Reserve.findSaved(list, c => Cofrinhos._stats(c, (data.movs || []).filter(m => m.cofrinho_id === c.id)));
+        const r = Reserve.compute({ monthlyCost: cur.fixed > 0 ? cur.fixed : cur.fixed + cur.variable, saved: f.saved });
+        card.innerHTML = Reserve.html(r, f.found);
+        card.classList.toggle('hidden', !card.innerHTML.trim());
+        document.getElementById('reserve-create')?.addEventListener('click', () => Cofrinhos.openFormWithTarget(r.target, 12, 'Reserva de emergência'));
     },
 
     exportStatementPDF() {
@@ -4486,6 +4502,21 @@ const App = {
         });
         card.innerHTML = Cashflow.html(p);
         card.classList.remove('hidden');
+    },
+
+    // Paleta Okabe-Ito (segura para daltonismo) + textura por fatia, para não depender só da cor.
+    CHART_PALETTE: ['#0072B2', '#E69F00', '#009E73', '#D55E00', '#56B4E9', '#CC79A7', '#b8a900', '#6b7280'],
+    _chartPattern(color, i) {
+        const kind = i % 4;                                  // 0 = liso; 1 = listras; 2 = pontos; 3 = grade
+        if (kind === 0 || typeof document === 'undefined') return color;
+        const c = document.createElement('canvas'); c.width = c.height = 10;
+        const g = c.getContext && c.getContext('2d'); if (!g) return color;
+        g.fillStyle = color; g.fillRect(0, 0, 10, 10);
+        g.strokeStyle = g.fillStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2;
+        if (kind === 1) { g.beginPath(); g.moveTo(0, 10); g.lineTo(10, 0); g.stroke(); }
+        else if (kind === 2) { g.beginPath(); g.arc(5, 5, 1.6, 0, 7); g.fill(); }
+        else { g.strokeRect(0, 0, 10, 10); }
+        return g.createPattern(c, 'repeat') || color;
     },
 
     async renderSummary() {
@@ -4548,11 +4579,13 @@ const App = {
 
         // ── Donut chart ────────────────────────────────────────────────────────
         const labels = [], data = [], colors = [];
-        const palette = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#14b8a6'];
+        const palette = this.CHART_PALETTE;   // Okabe-Ito: distinguível por quem tem daltonismo
         let ci = 0;
         for (const [cat, totals] of Object.entries(catTotals)) {
             if (totals.expense > 0) { labels.push(cat); data.push(totals.expense); colors.push(palette[ci++ % palette.length]); }
         }
+        const total = data.reduce((a, b) => a + b, 0) || 1;
+        const legendLabels = labels.map((l, i) => `${l} · ${Math.round((data[i] / total) * 100)}%`);
 
         if (this.chart) this.chart.destroy();
         const wrap = document.getElementById('expense-chart-wrap');
@@ -4560,11 +4593,11 @@ const App = {
             wrap.innerHTML = '<canvas id="expense-chart"></canvas>';
             this.chart = new Chart(document.getElementById('expense-chart'), {
                 type: 'doughnut',
-                data: { labels, datasets: [{ data, backgroundColor: colors, borderWidth: 2, borderColor: '#fff' }] },
+                data: { labels: legendLabels, datasets: [{ data, backgroundColor: colors.map((c, i) => this._chartPattern(c, i)), borderWidth: 2, borderColor: '#fff' }] },
                 options: {
                     responsive: true,
                     plugins: {
-                        legend: { position: 'bottom', labels: { padding: 12, font: { size: 12 } } },
+                        legend: { position: 'bottom', labels: { padding: 12, font: { size: 14, weight: '600' }, usePointStyle: true, pointStyle: 'rectRounded' } },
                         tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${this.formatCurrency(ctx.parsed)}` } }
                     }
                 }
