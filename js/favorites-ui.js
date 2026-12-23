@@ -99,7 +99,7 @@ const FavoritesUI = {
         let tx;
         try {
             tx = await Storage.addTransaction({
-                type: fav.type, category: this.catName(fav) || 'Outros', description: fav.name,
+                type: fav.type, category: this.catName(fav) || App.defaultCategoryFor(fav.type), description: fav.name,
                 value: Favorites.centsToValue(cents), date: Utils.todayLocal(),
             });
         } catch (e) {                                                        // mantém o painel aberto e o valor digitado
