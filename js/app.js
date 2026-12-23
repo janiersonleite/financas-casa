@@ -4404,6 +4404,48 @@ const App = {
         return `${names[parseInt(m) - 1]}/${y.slice(2)}`;
     },
 
+    // Cartão "Demonstrativo do mês": entradas, fixas, variáveis, investimentos, sobra e taxa de poupança vs. 2 meses anteriores.
+    async _renderStatement(txns, isPeriod) {
+        const card = document.getElementById('statement-card'); if (!card) return;
+        if (isPeriod) { card.classList.add('hidden'); return; }
+        const deps = { behaviorOf: t => Storage.getBehavior(t), roleOf: t => Storage.getInvestRole(t) };
+        const cur = Statement.compute(txns, deps);
+        const month = this.currentMonth, token = (this._stmtToken = (this._stmtToken || 0) + 1);
+        const draw = (hist) => {
+            if (token !== this._stmtToken || month !== this.currentMonth) return;   // usuário já mudou de mês/carteira
+            this._lastStatement = { cur, hist, month };
+            card.innerHTML = Statement.html(cur, hist, this.formatMonthShort(month));
+            card.classList.toggle('hidden', !(cur.income || cur.fixed || cur.variable || cur.invest));
+            document.getElementById('statement-pdf')?.addEventListener('click', () => this.exportStatementPDF());
+        };
+        draw([]);
+        const hist = [];
+        let ym = month;
+        const prevs = [];
+        for (let i = 0; i < 2; i++) { ym = this.getPrevMonth(ym); prevs.unshift(ym); }
+        try {
+            const lists = await Promise.all(prevs.map(m => Storage.getTransactions({ month: m })));
+            lists.forEach((l, i) => { const c = Statement.compute(l, deps); hist.push({ label: this.formatMonthShort(prevs[i]), rate: c.rate, cur: c }); });
+        } catch { return; }
+        draw(hist);
+    },
+
+    exportStatementPDF() {
+        const st = this._lastStatement; if (!st) return;
+        try {
+            const { jsPDF } = window.jspdf; const doc = new jsPDF();
+            const brl = v => this.formatCurrency(v), c = st.cur;
+            doc.setFontSize(16); doc.setFont('helvetica', 'bold'); doc.text('Demonstrativo mensal', 14, 18);
+            doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.text(`${this.activeFinanca?.name || 'Pessoal'} · ${this.formatMonth(st.month)}`, 14, 25);
+            doc.autoTable({ startY: 32, head: [['Item', 'Valor']], body: [
+                ['Entradas', brl(c.income)], ['Despesas fixas (lembretes)', '-' + brl(c.fixed)], ['Despesas variáveis', '-' + brl(c.variable)],
+                ['Investimentos', '-' + brl(c.invest)], ['Sobra do mês', brl(c.left)], ['Taxa de poupança', c.rate == null ? '—' : c.rate.toFixed(1) + '%'],
+            ], styles: { fontSize: 10 }, headStyles: { fillColor: [5, 150, 105] }, columnStyles: { 1: { halign: 'right' } } });
+            doc.save(`demonstrativo-${this._walletFileSlug()}-${st.month}.pdf`);
+            this.showToast('✅ PDF exportado!');
+        } catch (e) { this.showToast('❌ Erro ao exportar: ' + e.message, true); }
+    },
+
     // Cartão "Fluxo de caixa 30 dias": só no mês atual (a previsão parte de hoje) e se houver lembretes.
     _renderCashflow(summary, isPeriod) {
         const card = document.getElementById('cashflow-card'); if (!card) return;
@@ -4458,6 +4500,7 @@ const App = {
         document.getElementById('sum-income').textContent  = this.formatCurrency(summary.income);
         document.getElementById('sum-expense').textContent = this.formatCurrency(summary.expense);
         document.getElementById('sum-balance').textContent = this.formatCurrency(summary.balance);
+        this._renderStatement(txns, !!per);
         this._renderCashflow(summary, !!per);
 
         // Banner de ajuste: pagamento de cartão excluído porque há parcelas no mês
