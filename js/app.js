@@ -4446,6 +4446,22 @@ const App = {
         } catch (e) { this.showToast('❌ Erro ao exportar: ' + e.message, true); }
     },
 
+    // Cartão "Fluxo de caixa 30 dias": só no mês atual (a previsão parte de hoje) e se houver lembretes.
+    _renderCashflow(summary, isPeriod) {
+        const card = document.getElementById('cashflow-card'); if (!card) return;
+        const isCurrent = this.currentMonth === Utils.monthKeyLocal();
+        const rems = (this.reminders || []).filter(r => r.active !== false);
+        if (isPeriod || !isCurrent || !rems.length) { card.classList.add('hidden'); return; }
+        const p = Cashflow.project({
+            reminders: rems, startBalance: summary.balance, today: new Date(),
+            behaviorOf: t => Storage.getBehavior(t),
+            outOfMonth: (r, ym) => this._isReminderExpired(r) || this._reminderOutOfMonth(r, ym),
+            isPaidNow: r => this.isReminderPaid(r.id),
+        });
+        card.innerHTML = Cashflow.html(p);
+        card.classList.remove('hidden');
+    },
+
     async renderSummary() {
         Cofrinhos.renderSummary(); // saldos dos cofrinhos (carrega em paralelo; não bloqueia o resto)
         const rng = this._summaryRange();
@@ -4485,6 +4501,7 @@ const App = {
         document.getElementById('sum-expense').textContent = this.formatCurrency(summary.expense);
         document.getElementById('sum-balance').textContent = this.formatCurrency(summary.balance);
         this._renderStatement(txns, !!per);
+        this._renderCashflow(summary, !!per);
 
         // Banner de ajuste: pagamento de cartão excluído porque há parcelas no mês
         this._renderCardPaymentNotice(summary.cardPaymentExcluded || 0, txns);
@@ -4892,6 +4909,7 @@ const App = {
                 ${tile('Total resgatado', portfolio.totalResgates, 'text-amber-600')}
             </div>
             ${metaBlock}
+            ${Simulator.html(goal)}
             ${pixCard}
             ${evD.length > 1 ? `
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
@@ -4928,6 +4946,10 @@ const App = {
 
         // ── Binds ────────────────────────────────────────────────────────────────
         this._bindInvestPix();
+        Simulator.bind();
+        document.getElementById('sim-make-cofrinho')?.addEventListener('click', () => {
+            const r = Simulator.update(); if (r) Cofrinhos.openFormWithTarget(r.target, r.need);
+        });
         document.getElementById('inv-new-aporte')?.addEventListener('click', () => this._newAporte());
         document.getElementById('invest-goal-edit')?.addEventListener('click', () => {
             document.getElementById('invest-goal-editor')?.classList.toggle('hidden');

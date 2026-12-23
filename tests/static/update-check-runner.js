@@ -1,0 +1,36 @@
+// Executado em processo filho. Aviso de nova versão (js/update-check.js) com fetch simulado.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+const ROOT = path.resolve(__dirname, '..', '..');
+const dom = new JSDOM(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/' });
+const w = dom.window, d = w.document;
+const ctx = dom.getInternalVMContext();
+let resposta = null; const pedidos = [];
+w.fetch = async (url, opt) => { pedidos.push({ url: String(url), cache: opt && opt.cache }); if (resposta instanceof Error) throw resposta; return resposta; };
+const ok = v => ({ ok: true, json: async () => ({ version: v }) });
+new vm.Script("const APP_VERSION = '2026-12-02 22:01';").runInContext(ctx);
+new vm.Script(fs.readFileSync(path.join(ROOT, 'js', 'update-check.js'), 'utf8'), { filename: 'update-check.js' }).runInContext(ctx);
+const U = new vm.Script('UpdateCheck').runInContext(ctx);
+const vis = id => !d.getElementById(id).classList.contains('hidden');
+const txt = id => d.getElementById(id).textContent;
+(async () => {
+  const out = {};
+  resposta = ok('2026-12-23 10:14'); await U.check();
+  out.nova = { estado: U.state, banner: vis('update-banner'), aplicar: vis('about-apply'), instalada: txt('about-installed'), publicada: txt('about-latest'), situacao: txt('about-status'), semCache: pedidos[0].cache, comTempo: /version\.json\?t=\d+/.test(pedidos[0].url) };
+  resposta = ok('2026-12-02 22:01'); await U.check();
+  out.emDia = { estado: U.state, banner: vis('update-banner'), aplicar: vis('about-apply'), situacao: txt('about-status') };
+  resposta = { ok: false, status: 404 }; await U.check();
+  out.semArquivo = { estado: U.state, banner: vis('update-banner'), situacao: txt('about-status') };
+  resposta = new Error('offline'); await U.check();
+  out.offline = { estado: U.state, banner: vis('update-banner'), publicada: txt('about-latest') };
+  resposta = ok('2026-12-23 10:14');
+  d.getElementById('app-version-label').click(); await new Promise(r => setTimeout(r, 20));
+  out.sobre = { aberto: vis('about-modal'), situacao: txt('about-status') };
+  d.getElementById('about-close').click();
+  out.fechou = !vis('about-modal');
+  out.rotuloEhBotao = d.getElementById('app-version-label').tagName === 'BUTTON';
+  console.log(JSON.stringify(out)); process.exit(0);
+})().catch(e => { console.log(JSON.stringify({ erro: String(e && e.stack || e) })); process.exit(1); });
