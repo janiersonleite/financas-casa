@@ -10,7 +10,7 @@ const w = dom.window;
 w.Chart = function () { return { destroy() {}, update() {} }; };
 w.matchMedia = w.matchMedia || (() => ({ matches: false, addEventListener() {}, addListener() {} }));
 const ctx = dom.getInternalVMContext();
-for (const f of ['utils.js', 'storage.js', 'nlp.js', 'insights.js', 'metrics.js', 'favorites.js', 'favorites-ui.js', 'future-bills.js', 'app.js']) new vm.Script(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), { filename: f }).runInContext(ctx);
+for (const f of ['utils.js', 'storage.js', 'nlp.js', 'insights.js', 'metrics.js', 'favorites.js', 'favorites-ui.js', 'due-today.js', 'future-bills.js', 'app.js']) new vm.Script(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), { filename: f }).runInContext(ctx);
 new vm.Script("var Auth = { user: { id: 'me', email: 'ana@exemplo.com' }, init: () => new Promise(() => {}) };").runInContext(ctx);
 const App = new vm.Script('App').runInContext(ctx);
 const meses = (r, de, ate) => { const o = []; let [y, m] = de.split('-').map(Number); const [ey, em] = ate.split('-').map(Number);
